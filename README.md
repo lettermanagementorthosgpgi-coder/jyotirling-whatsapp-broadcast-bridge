@@ -1,57 +1,55 @@
-# Jyotirling WhatsApp Broadcast Bridge
+# Jyotirling Personal WhatsApp Share Bridge
 
-A separate, experimental project to investigate whether an existing **personal WhatsApp account's existing Broadcast Lists** can be inspected and, only after a separate approval and feasibility test, used in a Telegram-to-WhatsApp workflow.
+A separate, cloud-first helper that delivers a new video from the designated Telegram Channel to the owner's private Telegram chat. The owner then uses the phone's Share option to send the video to their existing **personal WhatsApp** account and manually forwards it to their existing Broadcast Lists.
 
-## Current phase: READ-ONLY INSPECTION ONLY
+## Supported, safe workflow
 
-This repository does not send WhatsApp messages. The inspection script contains no `sendMessage` call and does not create, edit, or delete Broadcast Lists.
+Friday Release → existing Telegram Channel → Telegram Bot API webhook → Cloudflare Worker → owner's private Telegram chat → phone Share option → personal WhatsApp → manual Broadcast List forwarding.
 
-**Do not run the inspector or scan the WhatsApp QR code until the account-linking risk has been discussed and the account owner explicitly approves that step.** Pairing a third-party WhatsApp Web client links another device to the account. Baileys is an unofficial WhatsApp Web protocol library, not a Meta/WhatsApp official API. Use may be affected by protocol changes and may expose the account to restriction or security risk.
+This project does **not** send messages through WhatsApp. It does not link a WhatsApp device, scan a WhatsApp QR code, access Broadcast Lists, or collect recipients.
 
-## Intended architecture (not yet implemented)
+## Official-platform boundaries
 
-Friday Release → Telegram Channel (Bot API) → local bridge on a persistent computer → selected existing WhatsApp Broadcast Lists.
+- Telegram delivery uses the official Telegram Bot API.
+- WhatsApp delivery is a manual action in the official WhatsApp mobile app.
+- No WhatsApp Web automation, Baileys, whatsmeow, unofficial protocol, QR pairing, or session credentials.
+- A GitHub Actions runner is not a WhatsApp linked device and cannot use an official personal-WhatsApp API to deliver a video attachment.
+- Meta's official WhatsApp Cloud API is a business messaging product that requires a WhatsApp Business Account and a registered business phone number; it is not used by this project.
+- WhatsApp Linked Devices do not provide support for creating/viewing Broadcast Lists.
 
-GitHub Actions is not intended to host the live WhatsApp session: the linked-device authentication is persistent and must remain private on a trusted, always-on computer.
+## What the first version will do
 
-## Important boundaries
+1. Receive Telegram channel-post webhook updates.
+2. Accept only posts from the configured source channel.
+3. Copy video posts (including their caption) to the configured private Telegram chat.
+4. Reject requests without Telegram's configured webhook secret.
+5. Never log bot tokens, private chat contents, phone numbers, or recipient data.
 
-- Keep this repository separate from all existing Jyotirling projects.
-- Do not change the existing WhatsApp number, Broadcast Lists, recipients, or messages.
-- Do not send any test message during inspection.
-- Never commit QR codes, auth/session files, tokens, phone numbers, recipient JIDs, or private chat data.
-- The first inspection should report only list names and recipient counts; it must not print recipient phone numbers.
-- No automatic sending will be added until the user explicitly approves it after reviewing the read-only result and risks.
+The Worker does not store video files. Telegram handles the message copy.
 
-## Local prerequisites
+## Required setup (not yet configured)
 
-- Windows 11 or another supported desktop OS
-- Node.js 20 or later
-- npm
+1. Create a Telegram bot using the official BotFather.
+2. Start a private chat with the bot from the owner's Telegram account.
+3. Add the bot as an administrator of the source Telegram Channel, with only the permissions needed to receive channel posts.
+4. Deploy this Worker to Cloudflare.
+5. Set these Worker secrets/variables:
+   - Secret: `TELEGRAM_BOT_TOKEN`
+   - Secret: `TELEGRAM_WEBHOOK_SECRET` (a strong random value; 1–256 characters)
+   - Variable: `SOURCE_CHANNEL_ID` (the numeric channel ID, normally negative)
+   - Variable: `DESTINATION_CHAT_ID` (the owner's private Telegram chat ID)
+6. Register the Worker URL as the Telegram bot webhook, using Telegram's `secret_token` option.
 
-## Setup
+Do not paste bot tokens or webhook secrets into chat or commit them to GitHub.
 
-```powershell
-npm install
-```
+## Important limitations
 
-## Read-only inspector
+- The bot must be able to receive channel posts from the source channel.
+- The owner must start the bot first; Telegram bots cannot initiate a private conversation with a user who has never started them.
+- This initial version forwards video posts only. Other post types are ignored.
+- This does not automatically place a video inside WhatsApp. The owner downloads/shares it from Telegram on the phone and manually forwards it in WhatsApp.
+- No existing repository, Friday Release workflow, WhatsApp number, or Broadcast List is modified by this project.
 
-The script is intentionally gated. It refuses to start unless the operator sets an explicit local confirmation variable:
+## Repository status
 
-```powershell
-$env:ALLOW_WHATSAPP_DEVICE_LINK = "I UNDERSTAND"
-npm run inspect
-```
-
-This confirmation only unlocks the local QR-pairing flow; it does not authorize sending. Do not set it until the account-linking step has been separately discussed and approved.
-
-The local `auth_info/` directory is a sensitive credential and is excluded from Git. Do not upload or share it.
-
-## Baileys reference
-
-- Official project: https://github.com/WhiskeySockets/Baileys
-- Current project documentation: https://baileys.wiki/
-- The project README recommends using a published npm release rather than installing directly from the moving `master` branch.
-
-This is an independent community library and is not affiliated with WhatsApp or Meta.
+Cloudflare Worker source is being prepared. No Telegram credentials are configured and no webhook has been registered yet.
