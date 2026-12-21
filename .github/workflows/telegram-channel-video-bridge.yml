@@ -1,0 +1,135 @@
+name: Telegram Channel to Owner Private Chat
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "First choose skip_pending to ignore old messages; later choose deliver_pending to test new videos."
+        required: true
+        type: choice
+        default: skip_pending
+        options:
+          - skip_pending
+          - deliver_pending
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telegram-private-bridge
+  cancel-in-progress: false
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out bridge state
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Process Telegram channel updates
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          python - <<'PY'
+          import json
+          import mimetypes
+          import os
+          import subprocess
+          import urllib.parse
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          source = os.environ.get("TELEGRAM_CHANNEL_ID", "").strip()
+          owner = os.environ.get("TELEGRAM_OWNER_CHAT_ID", "").strip()
+          mode = os.environ.get("MODE", "skip_pending").strip()
+
+          if not token or not source or not owner:
+              raise SystemExit("One or more required Telegram repository secrets are missing.")
+
+          state_path = "state/telegram_update_offset.txt"
+          try:
+              with open(state_path, encoding="utf-8") as f:
+                  offset = int(f.read().strip() or "0")
+          except FileNotFoundError:
+              offset = 0
+
+          def api(method, payload=None, query=None):
+              url = f"https://api.telegram.org/bot{token}/{method}"
+              if query:
+                  url += "?" + urllib.parse.urlencode(query)
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              req = urllib.request.Request(
+                  url, data=data,
+                  headers={"Accept": "application/json", "Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+              if not result.get("ok"):
+                  raise RuntimeError("Telegram API returned an unsuccessful response.")
+              return result.get("result")
+
+          def save_cursor(value):
+              with open(state_path, "w", encoding="utf-8") as f:
+                  f.write(str(value) + "\n")
+              subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
+              subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+              subprocess.run(["git", "add", state_path], check=True)
+              changed = subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0
+              if changed:
+                  subprocess.run(["git", "commit", "-m", "Update Telegram bridge cursor"], check=True)
+                  subprocess.run(["git", "push"], check=True)
+
+          updates = api("getUpdates", query={"offset": offset, "timeout": 0, "limit": 100})
+          if not updates:
+              print("No new Telegram updates.")
+              raise SystemExit(0)
+
+          if mode == "skip_pending":
+              next_offset = max(int(item["update_id"]) for item in updates) + 1
+              save_cursor(next_offset)
+              print("Old pending Telegram updates skipped. Send a fresh channel video for the delivery test.")
+              raise SystemExit(0)
+
+          next_offset = offset
+          delivered = 0
+          expected_username = source.lstrip("@").lower()
+
+          for item in updates:
+              update_id = int(item["update_id"])
+              post = item.get("channel_post")
+              if post:
+                  chat = post.get("chat") or {}
+                  username = str(chat.get("username", "")).lower()
+                  actual_id = str(chat.get("id", ""))
+                  source_matches = (
+                      (expected_username and username == expected_username)
+                      or actual_id == source
+                  )
+                  if source_matches:
+                      is_video = bool(post.get("video"))
+                      document = post.get("document") or {}
+                      if document.get("mime_type", "").lower().startswith("video/"):
+                          is_video = True
+                      if is_video:
+                          api("copyMessage", {
+                              "chat_id": owner,
+                              "from_chat_id": source,
+                              "message_id": int(post["message_id"])
+                          })
+                          delivered += 1
+                          print("A new channel video was copied to the owner's private Telegram chat.")
+                          next_offset = update_id + 1
+                          save_cursor(next_offset)
+                          continue
+              next_offset = update_id + 1
+
+          if next_offset > offset:
+              save_cursor(next_offset)
+          print(f"Telegram updates checked. Video messages delivered: {delivered}.")
+          PY
