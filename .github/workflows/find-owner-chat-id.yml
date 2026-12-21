@@ -1,0 +1,63 @@
+name: Find owner Telegram chat ID
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  find-chat-id:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read private verification message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          if not token:
+              raise SystemExit("Missing TELEGRAM_BOT_TOKEN repository secret.")
+
+          url = f"https://api.telegram.org/bot{token}/getUpdates?timeout=0&limit=100"
+          request = urllib.request.Request(url, headers={"Accept": "application/json"})
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  data = json.loads(response.read().decode("utf-8"))
+          except Exception:
+              raise SystemExit("Telegram API request failed. Check the bot token secret and try again.")
+
+          if not data.get("ok"):
+              raise SystemExit("Telegram did not return updates. Check bot configuration and try again.")
+
+          marker = "JSM-OWNER-CHAT-ID-VERIFY-20261221"
+          matches = []
+          for update in data.get("result", []):
+              message = update.get("message") or update.get("edited_message")
+              if not message:
+                  continue
+              chat = message.get("chat") or {}
+              if chat.get("type") == "private" and (message.get("text") or "").strip() == marker:
+                  matches.append(str(chat.get("id")))
+
+          matches = sorted(set(matches))
+          if len(matches) != 1:
+              raise SystemExit(
+                  "Could not identify exactly one matching private chat. "
+                  "Send the exact verification phrase to your bot, then run this workflow again."
+              )
+
+          chat_id = matches[0]
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          with open(summary, "a", encoding="utf-8") as output:
+              output.write("## Telegram private Chat ID\n\n")
+              output.write(f"`{chat_id}`\n\n")
+              output.write("This ID is shown only in this private repository's Actions run summary. Do not share it publicly.\n")
+
+          print("A matching private Telegram chat was found. Open the Actions run summary to view the Chat ID.")
+          PY
