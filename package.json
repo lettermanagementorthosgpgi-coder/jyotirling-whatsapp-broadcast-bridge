@@ -1,0 +1,18 @@
+{
+  "name": "jyotirling-whatsapp-broadcast-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only investigation of existing WhatsApp Broadcast Lists",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "inspect": "node src/inspect-broadcast-lists.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.2.4",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
